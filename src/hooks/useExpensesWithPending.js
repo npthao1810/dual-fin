@@ -1,3 +1,4 @@
+import { useHousehold } from '../context/HouseholdContext'
 import { useExpenses } from './useExpenses'
 import { usePendingExpenses } from './usePendingExpenses'
 import { useOfflineQueue } from './useOfflineQueue'
@@ -9,6 +10,7 @@ import { useOfflineQueue } from './useOfflineQueue'
  * queued delete is hidden immediately.
  */
 export function useExpensesWithPending(filters) {
+  const { categories } = useHousehold()
   const { expenses, loading, refresh } = useExpenses(filters)
   const pendingInserts = usePendingExpenses(filters)
   const queue = useOfflineQueue()
@@ -29,9 +31,13 @@ export function useExpensesWithPending(filters) {
     .map((e) => {
       const update = pendingUpdates.get(e.id)
       if (!update) return e
+      const categoryId = update.payload?.category_id
       return {
         ...e,
         ...update.payload,
+        categories: categoryId !== undefined && categoryId !== e.category_id
+          ? categories.find((category) => category.id === categoryId) ?? null
+          : e.categories,
         pending: true,
         pendingOp: 'update',
         queueId: update.id,
@@ -40,12 +46,15 @@ export function useExpensesWithPending(filters) {
       }
     })
 
-  const merged = [...visiblePending, ...patched].sort((a, b) => {
-    if (a.date !== b.date) return a.date < b.date ? 1 : -1
-    const aTime = a.queuedAt ?? a.created_at
-    const bTime = b.queuedAt ?? b.created_at
-    return aTime < bTime ? 1 : aTime > bTime ? -1 : 0
-  })
+  const { startDate, endDate } = filters ?? {}
+  const merged = [...visiblePending, ...patched]
+    .filter((e) => (!startDate || e.date >= startDate) && (!endDate || e.date <= endDate))
+    .sort((a, b) => {
+      if (a.date !== b.date) return a.date < b.date ? 1 : -1
+      const aTime = a.queuedAt ?? a.created_at
+      const bTime = b.queuedAt ?? b.created_at
+      return aTime < bTime ? 1 : aTime > bTime ? -1 : 0
+    })
 
   return { expenses: merged, loading, refresh }
 }

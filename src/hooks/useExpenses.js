@@ -20,10 +20,12 @@ export function useExpenses({ startDate, endDate, tripId } = {}) {
   const [expenses, setExpenses] = useState(() => (key && readCache(key)) || [])
   const [loading, setLoading] = useState(() => !(key && readCache(key)))
   const loadedKeyRef = useRef(key)
+  const requestRef = useRef(0)
   const channelId = useId()
 
   const fetchExpenses = useCallback(async () => {
     if (!household || !key) return
+    const request = ++requestRef.current
 
     // A different query shape than what's on screen — swap to its cache
     // (or empty) immediately instead of showing stale data from before.
@@ -46,6 +48,7 @@ export function useExpenses({ startDate, endDate, tripId } = {}) {
     if (tripId) query = query.eq('trip_id', tripId)
 
     const { data, error } = await query
+    if (request !== requestRef.current) return
     if (!error) {
       setExpenses(data ?? [])
       writeCache(key, data ?? [])

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
 import ActivityTabs from '../components/ActivityTabs'
 import { useExpensesWithPending } from '../hooks/useExpensesWithPending'
@@ -14,6 +14,14 @@ const FOR_ICONS = {
   anh: '/icons/nav/anh.png',
   em: '/icons/nav/em.png',
   us: '/icons/nav/us.png',
+}
+
+const FILTER_DATE_FORMAT = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
+
+function readFilterDate(value) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
+  const date = new Date(value)
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : null
 }
 
 function SearchIcon() {
@@ -107,27 +115,51 @@ function ExpenseRow({ e }) {
 }
 
 export default function History() {
-  const { expenses, loading } = useExpensesWithPending()
-  const { household } = useHousehold()
+  const [params, setParams] = useSearchParams()
+  const categoryId = params.get('category')
+  const startDate = readFilterDate(params.get('from'))
+  const endDate = readFilterDate(params.get('to'))
+  const hasDateFilter = Boolean(startDate || endDate)
+  const budget = params.get('type')
+  const expenseType = budget === 'daily' || budget === 'trip' ? budget : 'all'
+  const { expenses, loading } = useExpensesWithPending(hasDateFilter ? { startDate, endDate } : undefined)
+  const { household, categories } = useHousehold()
   const { trips } = useTrips()
+  const categoryName = categoryId === 'uncategorized'
+    ? 'Uncategorized'
+    : categories.find((category) => category.id === categoryId)?.name ?? 'Category'
+  const startLabel = startDate ? FILTER_DATE_FORMAT.format(new Date(startDate)) : null
+  const endLabel = endDate ? FILTER_DATE_FORMAT.format(new Date(endDate)) : null
+  const dateLabel = startLabel && endLabel
+    ? (startLabel === endLabel ? startLabel : `${startLabel} – ${endLabel}`)
+    : startLabel ? `From ${startLabel}` : endLabel ? `Through ${endLabel}` : null
 
   const [search, setSearch] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [priceMin, setPriceMin] = useState('')
   const [priceMax, setPriceMax] = useState('')
-  const [expenseType, setExpenseType] = useState('all')
-
   const activeFilterCount =
-    (priceMin ? 1 : 0) + (priceMax ? 1 : 0) + (expenseType !== 'all' ? 1 : 0)
+    Number(Boolean(priceMin)) + Number(Boolean(priceMax)) + Number(expenseType !== 'all') +
+    Number(Boolean(categoryId)) + Number(hasDateFilter)
+
+  function setExpenseType(type) {
+    const next = new URLSearchParams(params)
+    if (type === 'all') next.delete('type')
+    else next.set('type', type)
+    setParams(next, { replace: true })
+  }
 
   function clearFilters() {
     setPriceMin('')
     setPriceMax('')
-    setExpenseType('all')
+    const next = new URLSearchParams(params)
+    for (const key of ['category', 'from', 'to', 'type']) next.delete(key)
+    if (next.toString() !== params.toString()) setParams(next, { replace: true })
   }
 
   const filtered = expenses.filter((e) => {
+    if (categoryId && (e.categories?.id ?? 'uncategorized') !== categoryId) return false
     if (search.trim()) {
       const q = search.trim().toLowerCase()
       const matchesNote = e.note?.toLowerCase().includes(q)
@@ -228,7 +260,9 @@ export default function History() {
             setSearchOpen((v) => !v)
           }}
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${
-            searchOpen ? 'border-pink-500 bg-pink-500 text-white' : 'border-pink-200 bg-white text-stone-500'
+            searchOpen
+              ? 'border-pink-500 bg-pink-500 text-white'
+              : 'border-pink-200 bg-white text-stone-500'
           }`}
         >
           <SearchIcon />
@@ -251,6 +285,19 @@ export default function History() {
           )}
         </button>
       </div>
+
+      {(categoryId || hasDateFilter) && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-semibold text-stone-600">
+          {categoryId && <span className="rounded-full bg-pink-100 px-3 py-1.5 text-pink-800">{categoryName}</span>}
+          {hasDateFilter && <span className="rounded-full bg-stone-100 px-3 py-1.5">{dateLabel}</span>}
+          {expenseType !== 'all' && (
+            <span className="rounded-full bg-stone-100 px-3 py-1.5 capitalize">{expenseType}</span>
+          )}
+          <button type="button" onClick={clearFilters} className="px-2 py-1.5 font-bold text-pink-600">
+            Clear filters
+          </button>
+        </div>
+      )}
 
       {searchOpen && (
         <input
@@ -306,7 +353,7 @@ export default function History() {
               />
             </div>
           </div>
-          {activeFilterCount > 0 && (
+          {activeFilterCount > 0 && !categoryId && !hasDateFilter && (
             <button
               type="button"
               onClick={clearFilters}
@@ -392,9 +439,10 @@ export default function History() {
       )}
 
       {loading && <p className="text-sm text-stone-400">Loading…</p>}
-      {!loading && expenses.length === 0 && <p className="text-sm text-stone-400">No expenses recorded yet.</p>}
-      {!loading && expenses.length > 0 && filtered.length === 0 && (
-        <p className="text-sm text-stone-400">No expenses match your search/filters.</p>
+      {!loading && filtered.length === 0 && (
+        <p className="text-sm text-stone-400">
+          {isSearching ? 'No expenses match your search/filters.' : 'No expenses recorded yet.'}
+        </p>
       )}
       {!isSearching && selectedDay && (
         <div>

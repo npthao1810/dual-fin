@@ -110,6 +110,9 @@ export default function Dashboard() {
       : range.start
   const periodEnd = isSoFar || range.end > today ? today : range.end
   const { expenses, loading } = useExpensesWithPending({ startDate: periodStart, endDate: periodEnd })
+  const activityFilters = new URLSearchParams({ to: periodEnd })
+  if (periodStart) activityFilters.set('from', periodStart)
+  if (activeTab !== 'overall') activityFilters.set('type', activeTab)
 
   // Limits are per-day rates: a period's budget is rate × days elapsed in it.
   const daysElapsed = periodStart && periodStart <= periodEnd ? daysBetweenInclusive(periodStart, periodEnd) : 0
@@ -288,14 +291,26 @@ export default function Dashboard() {
       <section className="mb-5">
         <h2 className="mb-3 text-sm font-semibold text-stone-500">{activeTab === 'overall' ? 'All expenses' : focusedLabel} by category</h2>
         <ul className="space-y-2">
-          {categoryRows.map(({ category, total }) => (
-            <li key={category?.id ?? 'uncategorized'} className="flex items-center justify-between rounded-2xl border border-pink-100 bg-white p-3 shadow-sm shadow-pink-50">
-              <span className="flex items-center gap-2 font-semibold text-stone-700">
-                <span>{categoryIcon(category)}</span>{category?.name ?? 'Uncategorized'}
-              </span>
-              <span className="font-bold text-stone-800">{formatCurrency(total)}</span>
-            </li>
-          ))}
+          {categoryRows.map(({ category, total }) => {
+            const categoryId = category?.id ?? 'uncategorized'
+            const filters = new URLSearchParams(activityFilters)
+            filters.set('category', categoryId)
+            return (
+              <li key={categoryId}>
+                <Link
+                  to={`/history?${filters}`}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-pink-100 bg-white p-3 shadow-sm shadow-pink-50 transition hover:bg-pink-50 focus-visible:outline-2 focus-visible:outline-pink-500"
+                >
+                  <span className="flex items-center gap-2 font-semibold text-stone-700">
+                    <span>{categoryIcon(category)}</span>{category?.name ?? 'Uncategorized'}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 font-bold text-stone-800">
+                    {formatCurrency(total)} <span aria-hidden="true" className="text-stone-400">›</span>
+                  </span>
+                </Link>
+              </li>
+            )
+          })}
           {!loading && categoryRows.length === 0 && <p className="text-sm text-stone-400">No expenses for this period.</p>}
         </ul>
       </section>
